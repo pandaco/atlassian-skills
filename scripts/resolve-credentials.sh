@@ -11,6 +11,11 @@
 #                    ATLASSIAN_JIRA_AVAILABLE ("true" or "false")
 #                    ATLASSIAN_CONFLUENCE_AVAILABLE ("true" or "false")
 #                    ATLASSIAN_JIRA_CURL_OPTS, ATLASSIAN_CONFLUENCE_CURL_OPTS (e.g. "--insecure")
+#                    ATLASSIAN_BITBUCKET_URL, ATLASSIAN_BITBUCKET_USER, ATLASSIAN_BITBUCKET_TOKEN
+#                    ATLASSIAN_BITBUCKET_AUTH_HEADER (pre-computed header for Bitbucket)
+#                    ATLASSIAN_BITBUCKET_AVAILABLE ("true" or "false")
+#                    ATLASSIAN_BITBUCKET_CURL_OPTS (e.g. "--insecure")
+#                    ATLASSIAN_BITBUCKET_MODE ("cloud" or "server")
 
 set -euo pipefail
 
@@ -120,6 +125,7 @@ _resolve_atlassian_credentials() {
 
   # ── Priority 2: .env file (secure loading) ─────────────────────────────
   local dotenv_candidates=(
+    "${HOME}/.atlassian/credentials"
     ".env.atlassian"
     ".env"
     ".env.local"
@@ -166,11 +172,35 @@ _resolve_atlassian_credentials() {
   fi
 
   if [[ $found -eq 0 ]]; then
-    echo "[atlassian] ERROR: no credentials found. See references/auth.md for configuration." >&2
+    echo "[atlassian] ERROR: no credentials found. See references/install.md for configuration." >&2
     export ATLASSIAN_JIRA_AVAILABLE="false"
     export ATLASSIAN_CONFLUENCE_AVAILABLE="false"
+    export ATLASSIAN_BITBUCKET_AVAILABLE="false"
     return 1
   fi
+
+  # ── Bitbucket credentials (independent from Jira/Confluence) ─────────
+  local bb_mode="cloud"
+  export ATLASSIAN_BITBUCKET_AVAILABLE="false"
+
+  # Server/DC: Bitbucket PAT
+  if [[ -n "${BITBUCKET_URL:-}" && -n "${BITBUCKET_PERSONAL_TOKEN:-}" ]]; then
+    export ATLASSIAN_BITBUCKET_URL="$(_normalize_url "$BITBUCKET_URL")"
+    export ATLASSIAN_BITBUCKET_USER="${BITBUCKET_USERNAME:-}"
+    export ATLASSIAN_BITBUCKET_TOKEN="$BITBUCKET_PERSONAL_TOKEN"
+    bb_mode="server"
+    export ATLASSIAN_BITBUCKET_AVAILABLE="true"
+    echo "[atlassian] Bitbucket: Server/DC (Bearer PAT)" >&2
+  # Cloud: Bitbucket app password
+  elif [[ -n "${BITBUCKET_USERNAME:-}" && -n "${BITBUCKET_APP_PASSWORD:-}" ]]; then
+    export ATLASSIAN_BITBUCKET_URL="$(_normalize_url "${BITBUCKET_URL:-https://api.bitbucket.org}")"
+    export ATLASSIAN_BITBUCKET_USER="$BITBUCKET_USERNAME"
+    export ATLASSIAN_BITBUCKET_TOKEN="$BITBUCKET_APP_PASSWORD"
+    export ATLASSIAN_BITBUCKET_AVAILABLE="true"
+    echo "[atlassian] Bitbucket: Cloud (Basic — app password)" >&2
+  fi
+
+  export ATLASSIAN_BITBUCKET_MODE="$bb_mode"
 
   # ── Service availability flags ─────────────────────────────────────────
   if [[ -n "${ATLASSIAN_JIRA_URL:-}" && -n "${ATLASSIAN_JIRA_TOKEN:-}" ]]; then
@@ -203,8 +233,16 @@ _resolve_atlassian_credentials() {
     export ATLASSIAN_CONFLUENCE_CURL_OPTS=""
   fi
 
+  local ssl_bitbucket="${BITBUCKET_SSL_VERIFY:-${ATLASSIAN_SSL_VERIFY:-true}}"
+  if [[ "$ssl_bitbucket" == "false" ]]; then
+    export ATLASSIAN_BITBUCKET_CURL_OPTS="--insecure"
+    echo "[atlassian] WARNING: SSL verification disabled for Bitbucket" >&2
+  else
+    export ATLASSIAN_BITBUCKET_CURL_OPTS=""
+  fi
+
   # Keep ATLASSIAN_CURL_OPTS for backward compatibility
-  if [[ "$ssl_jira" == "false" || "$ssl_confluence" == "false" ]]; then
+  if [[ "$ssl_jira" == "false" || "$ssl_confluence" == "false" || "$ssl_bitbucket" == "false" ]]; then
     export ATLASSIAN_CURL_OPTS="--insecure"
   else
     export ATLASSIAN_CURL_OPTS=""
@@ -228,7 +266,18 @@ _resolve_atlassian_credentials() {
     echo "[atlassian] Mode: Cloud (Basic) — API v3" >&2
   fi
 
-  echo "[atlassian] Services: Jira=${ATLASSIAN_JIRA_AVAILABLE} Confluence=${ATLASSIAN_CONFLUENCE_AVAILABLE}" >&2
+  # ── Bitbucket auth header ──────────────────────────────────────────────
+  if [[ "${ATLASSIAN_BITBUCKET_AVAILABLE}" == "true" ]]; then
+    if [[ "$bb_mode" == "server" ]]; then
+      export ATLASSIAN_BITBUCKET_AUTH_HEADER="Bearer ${ATLASSIAN_BITBUCKET_TOKEN}"
+    else
+      export ATLASSIAN_BITBUCKET_AUTH_HEADER="Basic $(_encode_base64 "${ATLASSIAN_BITBUCKET_USER}:${ATLASSIAN_BITBUCKET_TOKEN}")"
+    fi
+  else
+    export ATLASSIAN_BITBUCKET_AUTH_HEADER=""
+  fi
+
+  echo "[atlassian] Services: Jira=${ATLASSIAN_JIRA_AVAILABLE} Confluence=${ATLASSIAN_CONFLUENCE_AVAILABLE} Bitbucket=${ATLASSIAN_BITBUCKET_AVAILABLE}" >&2
   echo "[atlassian] Auth header computed for ${ATLASSIAN_JIRA_USER:-<PAT>}@${ATLASSIAN_JIRA_URL}" >&2
 
   # ── Write credential cache ─────────────────────────────────────────────
@@ -248,6 +297,13 @@ _resolve_atlassian_credentials() {
     echo "export ATLASSIAN_JIRA_CURL_OPTS=\"${ATLASSIAN_JIRA_CURL_OPTS}\""
     echo "export ATLASSIAN_CONFLUENCE_CURL_OPTS=\"${ATLASSIAN_CONFLUENCE_CURL_OPTS}\""
     echo "export ATLASSIAN_CURL_OPTS=\"${ATLASSIAN_CURL_OPTS}\""
+    echo "export ATLASSIAN_BITBUCKET_URL=\"${ATLASSIAN_BITBUCKET_URL:-}\""
+    echo "export ATLASSIAN_BITBUCKET_USER=\"${ATLASSIAN_BITBUCKET_USER:-}\""
+    echo "export ATLASSIAN_BITBUCKET_TOKEN=\"${ATLASSIAN_BITBUCKET_TOKEN:-}\""
+    echo "export ATLASSIAN_BITBUCKET_AUTH_HEADER=\"${ATLASSIAN_BITBUCKET_AUTH_HEADER}\""
+    echo "export ATLASSIAN_BITBUCKET_AVAILABLE=\"${ATLASSIAN_BITBUCKET_AVAILABLE}\""
+    echo "export ATLASSIAN_BITBUCKET_CURL_OPTS=\"${ATLASSIAN_BITBUCKET_CURL_OPTS}\""
+    echo "export ATLASSIAN_BITBUCKET_MODE=\"${ATLASSIAN_BITBUCKET_MODE}\""
   } > "$_CRED_CACHE"
   chmod 600 "$_CRED_CACHE"
 }
