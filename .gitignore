@@ -1,0 +1,12 @@
+# Atlassian credential files
+.env
+.env.*
+!.env.atlassian.template
+*.env
+
+# Configuration files containing secrets
+.atlassian.json
+
+# Build artifacts
+*.skill
+dist/

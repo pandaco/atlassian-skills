@@ -1,0 +1,5 @@
+# Credential files — never commit
+.env.atlassian
+.env
+.env.local
+*.env
