@@ -23,7 +23,7 @@ echo "--- Jira (${ATLASSIAN_JIRA_URL}) ---" >&2
 
 jira_endpoint="/rest/api/${ATLASSIAN_API_VERSION}/myself"
 jira_response=$(curl -sf -w "\n%{http_code}" \
-  ${ATLASSIAN_CURL_OPTS:-} \
+  ${ATLASSIAN_JIRA_CURL_OPTS:-} \
   -H "Authorization: ${ATLASSIAN_AUTH_HEADER}" \
   -H "Accept: application/json" \
   "${ATLASSIAN_JIRA_URL}${jira_endpoint}" 2>/dev/null) || true
@@ -58,7 +58,7 @@ conf_auth="${ATLASSIAN_CONFLUENCE_AUTH_HEADER:-${ATLASSIAN_AUTH_HEADER}}"
 _confluence_probe() {
   local path="$1"
   curl -sf -w "\n%{http_code}" \
-    ${ATLASSIAN_CURL_OPTS:-} \
+    ${ATLASSIAN_CONFLUENCE_CURL_OPTS:-} \
     -H "Authorization: ${conf_auth}" \
     -H "Accept: application/json" \
     "${ATLASSIAN_CONFLUENCE_URL}${path}" 2>/dev/null || true
@@ -79,7 +79,32 @@ else
 fi
 
 if [[ "$confluence_http_code" == "200" ]]; then
+  # Fetch current user info
+  if [[ "${ATLASSIAN_AUTH_MODE:-cloud}" == "server" ]]; then
+    conf_user_response=$(curl -sf \
+      ${ATLASSIAN_CONFLUENCE_CURL_OPTS:-} \
+      -H "Authorization: ${conf_auth}" \
+      -H "Accept: application/json" \
+      "${ATLASSIAN_CONFLUENCE_URL}/rest/api/user/current" 2>/dev/null) || true
+    conf_display=$(echo "$conf_user_response" | grep -o '"displayName":"[^"]*"' | head -1 | cut -d'"' -f4)
+  else
+    conf_user_response=$(curl -sf \
+      ${ATLASSIAN_CONFLUENCE_CURL_OPTS:-} \
+      -H "Authorization: ${conf_auth}" \
+      -H "Accept: application/json" \
+      "${ATLASSIAN_CONFLUENCE_URL}/wiki/rest/api/user/current" 2>/dev/null) || true
+    conf_display=$(echo "$conf_user_response" | grep -o '"displayName":"[^"]*"' | head -1 | cut -d'"' -f4)
+    if [[ -z "$conf_display" ]]; then
+      conf_user_response=$(curl -sf \
+        ${ATLASSIAN_CONFLUENCE_CURL_OPTS:-} \
+        -H "Authorization: ${conf_auth}" \
+        -H "Accept: application/json" \
+        "${ATLASSIAN_CONFLUENCE_URL}/rest/api/user/current" 2>/dev/null) || true
+      conf_display=$(echo "$conf_user_response" | grep -o '"displayName":"[^"]*"' | head -1 | cut -d'"' -f4)
+    fi
+  fi
   echo "  Confluence connection : OK" >&2
+  [[ -n "${conf_display:-}" ]] && echo "  User                  : ${conf_display}" >&2
 else
   echo "  Confluence connection : ERROR (HTTP ${confluence_http_code:-timeout})" >&2
   case "${confluence_http_code:-}" in
@@ -93,12 +118,60 @@ fi
 
 echo "" >&2
 
+# ── Bitbucket Test ────────────────────────────────────────────────────────────
+if [[ "${ATLASSIAN_BITBUCKET_AVAILABLE:-false}" == "true" ]]; then
+  echo "--- Bitbucket (${ATLASSIAN_BITBUCKET_URL}) ---" >&2
+
+  bb_auth="${ATLASSIAN_BITBUCKET_AUTH_HEADER}"
+
+  if [[ "${ATLASSIAN_BITBUCKET_MODE:-cloud}" == "server" ]]; then
+    bb_endpoint="/rest/api/1.0/users"
+  else
+    bb_endpoint="/2.0/user"
+  fi
+
+  bb_response=$(curl -sf -w "\n%{http_code}" \
+    ${ATLASSIAN_BITBUCKET_CURL_OPTS:-} \
+    -H "Authorization: ${bb_auth}" \
+    -H "Accept: application/json" \
+    "${ATLASSIAN_BITBUCKET_URL}${bb_endpoint}" 2>/dev/null) || true
+
+  bb_http_code=$(echo "$bb_response" | tail -1)
+  bb_body=$(echo "$bb_response" | sed '$d')
+
+  if [[ "$bb_http_code" == "200" ]]; then
+    if [[ "${ATLASSIAN_BITBUCKET_MODE:-cloud}" == "server" ]]; then
+      bb_user=$(echo "$bb_body" | grep -o '"displayName":"[^"]*"' | head -1 | cut -d'"' -f4)
+      bb_login=$(echo "$bb_body" | grep -o '"name":"[^"]*"' | head -1 | cut -d'"' -f4)
+    else
+      bb_user=$(echo "$bb_body" | grep -o '"display_name": *"[^"]*"' | head -1 | sed 's/.*: *"//;s/"//')
+      bb_login=$(echo "$bb_body" | grep -o '"username": *"[^"]*"' | head -1 | sed 's/.*: *"//;s/"//')
+    fi
+    echo "  Bitbucket connection : OK" >&2
+    echo "  User                 : ${bb_user:-unknown} (${bb_login:-?})" >&2
+  else
+    echo "  Bitbucket connection : ERROR (HTTP ${bb_http_code:-timeout})" >&2
+    case "${bb_http_code:-}" in
+      401) echo "  Probable cause: invalid app password or PAT" >&2 ;;
+      403) echo "  Probable cause: insufficient permissions" >&2 ;;
+      404) echo "  Probable cause: incorrect Bitbucket URL (${ATLASSIAN_BITBUCKET_URL})" >&2 ;;
+      *)   echo "  Check URL and credentials" >&2 ;;
+    esac
+    errors=$((errors + 1))
+  fi
+else
+  echo "--- Bitbucket ---" >&2
+  echo "  Bitbucket connection : SKIPPED (not configured)" >&2
+fi
+
+echo "" >&2
+
 # ── Summary ───────────────────────────────────────────────────────────────────
 if [[ $errors -eq 0 ]]; then
   echo "=== Result: everything is working ===" >&2
   exit 0
 else
   echo "=== Result: ${errors} error(s) detected ===" >&2
-  echo "See references/auth.md for credential configuration." >&2
+  echo "See references/install.md for credential configuration." >&2
   exit 1
 fi

@@ -17,7 +17,8 @@ source "${SCRIPT_DIR}/resolve-credentials.sh" 2>/dev/null || {
   "available_services": [],
   "unavailable_services": {
     "jira": "No credentials found. See references/auth.md.",
-    "confluence": "No credentials found. See references/auth.md."
+    "confluence": "No credentials found. See references/auth.md.",
+    "bitbucket": "No credentials found. See references/auth.md."
   },
   "auth_mode": null,
   "api_version": null,
@@ -104,6 +105,36 @@ if [[ "${ATLASSIAN_CONFLUENCE_AVAILABLE:-false}" == "true" ]]; then
   fi
 else
   unavailable_services["confluence"]="Not configured (missing CONFLUENCE_URL or credentials)"
+fi
+
+# ── Bitbucket ────────────────────────────────────────────────────────
+bitbucket_reason=""
+if [[ "${ATLASSIAN_BITBUCKET_AVAILABLE:-false}" == "true" ]]; then
+  bb_auth="${ATLASSIAN_BITBUCKET_AUTH_HEADER}"
+  bb_ssl="${ATLASSIAN_BITBUCKET_CURL_OPTS:-${ATLASSIAN_CURL_OPTS:-}}"
+
+  if [[ "${ATLASSIAN_BITBUCKET_MODE:-cloud}" == "server" ]]; then
+    # Server/DC: probe the REST API root
+    bb_code=$(_probe "${ATLASSIAN_BITBUCKET_URL}" "/rest/api/1.0/users" "$bb_auth" "$bb_ssl")
+  else
+    # Cloud: probe the user endpoint
+    bb_code=$(_probe "${ATLASSIAN_BITBUCKET_URL}" "/2.0/user" "$bb_auth" "$bb_ssl")
+  fi
+
+  if [[ "$bb_code" == "200" ]]; then
+    available_services+=("bitbucket")
+  else
+    case "$bb_code" in
+      000) bitbucket_reason="Connection timeout or DNS failure (${ATLASSIAN_BITBUCKET_URL})" ;;
+      401) bitbucket_reason="Authentication failed — check username/app_password or PAT (mode: ${ATLASSIAN_BITBUCKET_MODE:-cloud})" ;;
+      403) bitbucket_reason="Authenticated but insufficient permissions" ;;
+      404) bitbucket_reason="Endpoint not found — check Bitbucket URL" ;;
+      *)   bitbucket_reason="HTTP ${bb_code} — check URL and credentials" ;;
+    esac
+    unavailable_services["bitbucket"]="$bitbucket_reason"
+  fi
+else
+  unavailable_services["bitbucket"]="Not configured (missing BITBUCKET_URL or credentials)"
 fi
 
 # ── JSON output ──────────────────────────────────────────────────────────────

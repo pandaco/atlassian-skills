@@ -18,6 +18,7 @@
 #   bash scripts/atlassian-curl.sh --service jira --body-only GET /rest/api/3/search?jql=project=PROJ
 #   bash scripts/atlassian-curl.sh --service jira POST /rest/api/3/issue '{"fields":{...}}'
 #   bash scripts/atlassian-curl.sh --service confluence GET /wiki/rest/api/space?limit=10
+#   bash scripts/atlassian-curl.sh --service bitbucket GET /2.0/repositories/workspace/repo/pullrequests?state=OPEN
 #   bash scripts/atlassian-curl.sh --service jira GET /rest/agile/1.0/board?projectKeyOrId=PROJ
 #
 # Path conventions (wrapper auto-normalizes for Cloud vs Server/DC):
@@ -143,9 +144,21 @@ case "$service" in
     req_path="$(_normalize_confluence_path "$req_path")"
     ;;
 
+  bitbucket)
+    if [[ "${ATLASSIAN_BITBUCKET_AVAILABLE:-false}" != "true" ]]; then
+      echo "HTTP 000"
+      echo "ERROR: Bitbucket not configured. Set BITBUCKET_URL/BITBUCKET_USERNAME and credentials. Run: bash scripts/check-services.sh"
+      exit 1
+    fi
+    base_url="${ATLASSIAN_BITBUCKET_URL}"
+    auth_header="${ATLASSIAN_BITBUCKET_AUTH_HEADER}"
+    curl_opts="${ATLASSIAN_BITBUCKET_CURL_OPTS:-${ATLASSIAN_CURL_OPTS:-}}"
+    # No path normalization for Bitbucket — Cloud and Server/DC paths are fundamentally different
+    ;;
+
   *)
     echo "HTTP 000"
-    echo "ERROR: Unknown service '${service}'. Valid: jira, confluence"
+    echo "ERROR: Unknown service '${service}'. Valid: jira, confluence, bitbucket"
     exit 1
     ;;
 esac
