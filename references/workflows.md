@@ -189,6 +189,133 @@ Flag external blockers without sprint assignment as high risk.
 
 ---
 
+## Scenario 15 — Open PR Analysis (Bitbucket)
+
+Analyze all open PRs for a repository: age, review status, conflicts.
+
+**2 requests:**
+```
+# Step 1 — List open PRs (1 request)
+GET /2.0/repositories/{workspace}/{repo}/pullrequests?state=OPEN&pagelen=50
+
+# Step 2 — Diffstat for each PR (batch — 1 request per PR, or summarize from step 1)
+# If detailed file changes needed:
+GET /2.0/repositories/{workspace}/{repo}/pullrequests/{id}/diffstat?pagelen=100
+```
+
+From step 1, compute per PR: age (`now - created_on`), review status (scan `participants[]` for approvals), task count, comment count. Flag PRs older than 7 days or with 0 approvals.
+
+> Server/DC: use merge check `GET .../pull-requests/{id}/merge` to detect merge conflicts (`vetoes[]`).
+
+---
+
+## Scenario 16 — Branch Analysis (what does a branch do)
+
+Identify all changes introduced by a feature branch vs main.
+
+**2 requests:**
+```
+# Step 1 — Commits unique to the branch (1 request)
+GET /2.0/repositories/{workspace}/{repo}/commits?include={branch}&exclude=main&pagelen=50
+
+# Step 2 — Diffstat vs main (1 request)
+GET /2.0/repositories/{workspace}/{repo}/diffstat/main..{branch}?pagelen=100
+```
+
+From step 1: list commits with authors, count, date range. From step 2: files changed, lines added/removed. Summarize scope (components touched, languages, test files vs production).
+
+> Server/DC: step 1 = `GET .../commits?since=main&until={branch}`, step 2 = `GET .../compare/diff?from={branch}&to=main`.
+
+---
+
+## Scenario 17 — Branch Remaining Work
+
+Identify what's left to do before a branch can be merged.
+
+**2-3 requests:**
+```
+# Step 1 — Get PR for this branch (1 request)
+GET /2.0/repositories/{workspace}/{repo}/pullrequests?state=OPEN&pagelen=10
+# Filter client-side: source.branch.name == {branch}
+
+# Step 2 — PR detail with review status (1 request, if PR exists)
+GET /2.0/repositories/{workspace}/{repo}/pullrequests/{id}
+
+# Step 3 — Open tasks/comments (1 request)
+GET /2.0/repositories/{workspace}/{repo}/pullrequests/{id}/comments?pagelen=100
+```
+
+Assess: pending reviewers (participants with `approved:false`), open tasks (`task_count`), unresolved comments, CI status. If no PR exists, report "no PR created yet".
+
+> Server/DC: add merge check `GET .../pull-requests/{id}/merge` for `canMerge` + `vetoes[]`.
+
+---
+
+## Scenario 18 — Branch Lifecycle (creation to merge time)
+
+Measure time from branch creation to merge for completed branches.
+
+**2 requests:**
+```
+# Step 1 — Merged PRs (1 request)
+GET /2.0/repositories/{workspace}/{repo}/pullrequests?state=MERGED&pagelen=50
+
+# Step 2 — For each PR, first commit date (batch, or use PR created_on as proxy)
+# If precise branch creation needed:
+GET /2.0/repositories/{workspace}/{repo}/commits?include={source_branch}&exclude={dest_branch}&pagelen=1&sort=date
+# → oldest commit = branch creation date (approximation)
+```
+
+Compute per PR: `merge_time = updated_on - created_on` (PR lifetime) or `updated_on - first_commit_date` (branch lifetime). Aggregate: average, median, P90 cycle time.
+
+> Server/DC: `state=MERGED`, timestamps in `createdDate`/`updatedDate` (Unix ms → divide by 1000).
+
+---
+
+## Scenario 19 — Version/Release Stats (Bitbucket)
+
+Analyze a release by comparing two tags (or tag vs previous tag on main).
+
+**3 requests:**
+```
+# Step 1 — List recent tags to identify the version range (1 request, cacheable)
+GET /2.0/repositories/{workspace}/{repo}/refs/tags?pagelen=10&sort=-name
+
+# Step 2 — Commits between two tags (1 request)
+GET /2.0/repositories/{workspace}/{repo}/commits?include={tag_new}&exclude={tag_old}&pagelen=200
+
+# Step 3 — Diffstat between tags (1 request)
+GET /2.0/repositories/{workspace}/{repo}/diffstat/{tag_old}..{tag_new}?pagelen=200
+```
+
+From step 2: commit count, unique authors, date range, merge commits (PRs merged). From step 3: files changed, lines added/removed. Identify: features (merge commits from feature branches), fixes, contributors.
+
+Alternative: if releases are merge-based (release branch merged to main), use the merge commit's parents to identify the range.
+
+> Server/DC: step 2 = `GET .../commits?since={tag_old}&until={tag_new}`, step 3 = `GET .../compare/diff?from={tag_new}&to={tag_old}`.
+
+---
+
+## Scenario 20 — PR Cycle Time Dashboard
+
+Aggregate PR metrics across a time window for team performance analysis.
+
+**1-2 requests:**
+```
+# Step 1 — All merged PRs in a time window (1 request, paginate if needed)
+GET /2.0/repositories/{workspace}/{repo}/pullrequests?state=MERGED&pagelen=50
+# Filter client-side: updated_on >= {start_date}
+
+# Step 2 — If need reviewer response time, fetch activity per PR
+GET /2.0/repositories/{workspace}/{repo}/pullrequests/{id}/activity?pagelen=50
+```
+
+Compute: PR count, avg/median/P90 time to merge, avg time to first review (from activity log: first approval or comment after creation), PRs merged without review, PRs with changes_requested cycles.
+
+> Server/DC: timestamps are Unix ms. Use `&order=NEWEST` to get recent PRs first.
+
+---
+
 ## Request Count Summary
 
 | # | Scenario | Requests |
@@ -207,3 +334,9 @@ Flag external blockers without sprint assignment as high risk.
 | 12 | Cumulative Flow | 2 |
 | 13 | Deps (Version) | 2 |
 | 14 | Deps (Sprint) | 2 |
+| 15 | Open PR Analysis | 1-2 |
+| 16 | Branch Analysis | 2 |
+| 17 | Branch Remaining Work | 2-3 |
+| 18 | Branch Lifecycle | 2 |
+| 19 | Version/Release Stats | 3 |
+| 20 | PR Cycle Time Dashboard | 1-2 |
