@@ -15,11 +15,12 @@ atlassian-skills/
 ├── references/
 │   ├── jira-api.md             # 71 Jira endpoints across 14 sections
 │   ├── confluence-api.md       # 24 Confluence endpoints across 6 sections
-│   ├── workflows.md            # 14 complete multi-step workflow scenarios
+│   ├── bitbucket-api.md        # 30+ Bitbucket endpoints across 4 sections
+│   ├── workflows.md            # 20 complete multi-step workflow scenarios
 │   ├── auth.md                 # curl examples, encoding, error codes
 │   └── install.md              # Installation guide per agent type
 └── scripts/
-    ├── atlassian-curl.sh       # Unified HTTP client (jira + confluence, cloud + server/dc)
+    ├── atlassian-curl.sh       # Unified HTTP client (jira + confluence + bitbucket, cloud + server/dc)
     ├── resolve-credentials.sh  # Credential resolution (source, not execute)
     ├── check-services.sh       # Service health check — outputs JSON
     ├── test-connection.sh      # Human-readable connectivity test
@@ -75,11 +76,24 @@ atlassian-skills/
 
 **Total: 24 endpoints** — 16 READ, 8 WRITE
 
+### Bitbucket (`references/bitbucket-api.md`)
+
+| Section | Endpoints | Operations |
+|---------|-----------|------------|
+| Repositories | 1 | READ: list repos |
+| Pull Requests | 14 | READ: list, detail, diffstat, commits, comments, activity, merge check — WRITE: create, update, merge, decline, approve, unapprove, comment |
+| Branches & Tags | 4 | READ: list branches, get branch, list tags, get tag |
+| Commits & Diffs | 5 | READ: branch commits, compare commits, commit detail, diffstat, full diff |
+
+**Total: 24 endpoints** — 13 READ, 11 WRITE
+
+> All Bitbucket endpoints document both Cloud (`/2.0/`) and Server/DC (`/rest/api/1.0/`) paths inline.
+
 ---
 
 ## Adding a New Endpoint
 
-1. **Identify the section** — find the relevant section in `references/jira-api.md` or `references/confluence-api.md`.
+1. **Identify the section** — find the relevant section in `references/jira-api.md`, `references/confluence-api.md`, or `references/bitbucket-api.md`.
 
 2. **Add a curl example** following the existing format:
    ```markdown
@@ -112,12 +126,14 @@ The agent uses this wrapper for all API calls. It handles per-service routing:
 |---------|-------|-----------|
 | `jira` | `ATLASSIAN_JIRA_URL` + `ATLASSIAN_AUTH_HEADER` (Basic) | idem + `ATLASSIAN_AUTH_HEADER` (Bearer) |
 | `confluence` | `ATLASSIAN_CONFLUENCE_URL` + `ATLASSIAN_CONFLUENCE_AUTH_HEADER` (Basic) | idem + `ATLASSIAN_CONFLUENCE_AUTH_HEADER` (Bearer, may differ from Jira) |
+| `bitbucket` | `ATLASSIAN_BITBUCKET_URL` + `ATLASSIAN_BITBUCKET_AUTH_HEADER` (Basic) | idem + `ATLASSIAN_BITBUCKET_AUTH_HEADER` (Bearer) |
 
 Path normalization done by the wrapper:
 - **Jira**: `/rest/api/{any_version}/...` → `/rest/api/${ATLASSIAN_API_VERSION}/...` (3 for Cloud, 2 for Server/DC)
 - **Jira Agile**: `/rest/agile/1.0/...` → unchanged (fixed version)
 - **Confluence Cloud**: `/rest/api/...` or `/api/v2/...` → `/wiki/rest/api/...` or `/wiki/api/v2/...`
 - **Confluence Server/DC**: `/wiki/rest/api/...` → `/rest/api/...` (strips `/wiki`)
+- **Bitbucket**: no path normalization — Cloud (`/2.0/`) and Server/DC (`/rest/api/1.0/`) paths are fundamentally different
 
 Retry behavior: 429 → read `Retry-After` header → sleep → retry up to 2 times.
 
@@ -139,7 +155,7 @@ Limitations:
 - Scripts that produce output (check-services, test-connection) must be **executed**: `bash scripts/check-services.sh`
 - All scripts use `set -euo pipefail`
 - `.env` files are loaded via `_load_dotenv()` — never via `source` (security)
-- Use per-service curl opts: `${ATLASSIAN_JIRA_CURL_OPTS:-}` for Jira, `${ATLASSIAN_CONFLUENCE_CURL_OPTS:-}` for Confluence
+- Use per-service curl opts: `${ATLASSIAN_JIRA_CURL_OPTS:-}` for Jira, `${ATLASSIAN_CONFLUENCE_CURL_OPTS:-}` for Confluence, `${ATLASSIAN_BITBUCKET_CURL_OPTS:-}` for Bitbucket
 - `ATLASSIAN_CURL_OPTS` is kept for backward compatibility (applies to all services)
 
 ### Credential variable naming
@@ -160,6 +176,13 @@ Limitations:
 | `ATLASSIAN_CONFLUENCE_AVAILABLE` | `true` / `false` |
 | `ATLASSIAN_JIRA_CURL_OPTS` | Per-service curl flags for Jira (e.g. `--insecure`) |
 | `ATLASSIAN_CONFLUENCE_CURL_OPTS` | Per-service curl flags for Confluence |
+| `ATLASSIAN_BITBUCKET_URL` | Normalized Bitbucket base URL (Cloud: `https://api.bitbucket.org`) |
+| `ATLASSIAN_BITBUCKET_USER` | Bitbucket username |
+| `ATLASSIAN_BITBUCKET_TOKEN` | Bitbucket app password (Cloud) or PAT (Server/DC) |
+| `ATLASSIAN_BITBUCKET_AUTH_HEADER` | Pre-computed header for Bitbucket |
+| `ATLASSIAN_BITBUCKET_AVAILABLE` | `true` / `false` |
+| `ATLASSIAN_BITBUCKET_MODE` | `cloud` or `server` |
+| `ATLASSIAN_BITBUCKET_CURL_OPTS` | Per-service curl flags for Bitbucket |
 | `ATLASSIAN_CURL_OPTS` | Global curl flags (backward compatibility) |
 
 ### Reference file conventions

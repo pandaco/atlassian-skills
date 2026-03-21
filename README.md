@@ -1,200 +1,161 @@
-# Atlassian Skill — Direct REST API for Jira and Confluence
+# Atlassian Skill
 
-A skill to interact directly with **Jira** and **Confluence** from your AI assistant, without Docker, without an MCP server, without any external process. The agent makes direct HTTP calls to the Atlassian REST APIs using your credentials.
+> Talk to Jira, Confluence, and Bitbucket from your AI agent.
+> No Docker. No MCP server. No external process. Just direct REST API calls.
 
----
-
-## What This Skill Can Do
-
-**Jira**
-- Search issues with JQL, read full details, create, update, change status
-- Reconstruct the full dependency graph of a ticket (blocks / blocked by, subtasks, epic)
-- List all issues in a version to prepare a release or go/no-go decision
-- Manage epics, sprints, backlog, and boards
-- View changelog, SLA metrics, worklogs
-
-**Confluence**
-- Search pages with CQL, read, create, update
-- Add comments and labels, manage attachments
-- Navigate the hierarchy (child pages, parent page, history)
-
-**Built-in Safety**
-- Every write operation is preceded by a summary and requires explicit confirmation
-- Jira issue deletion is disabled (irreversible — replaced by a transition to "Cancelled")
-- Credentials never appear in plain text in the conversation
+Works with **Claude Code** and **GitHub Copilot** (VS Code, CLI, coding agent).
 
 ---
 
-## Prerequisites
+## What can it do?
 
-- An Atlassian Cloud account **or** access to a Jira / Confluence Server (v8.14+ / v6.0+)
-- An Atlassian API token: [id.atlassian.com/manage-profile/security/api-tokens](https://id.atlassian.com/manage-profile/security/api-tokens)
-- An AI assistant compatible with the Agent Skills standard: **Claude Code**, **GitHub Copilot** (VS Code, CLI, coding agent)
+| Jira | Confluence | Bitbucket |
+|------|------------|-----------|
+| Search with JQL, create, update, transition issues | Search with CQL, create, update pages | List PRs, branches, commits |
+| Dependency graphs, epics, sprints, boards | Comments, labels, attachments | Create PRs, approve, merge |
+| Release notes, velocity, backlog health | Page hierarchy, history | Diffs, branch analysis, release stats |
+
+**71 Jira endpoints. 24 Confluence endpoints. 24+ Bitbucket endpoints. 20 ready-to-use workflow scenarios.**
+
+Cloud and Server/Data Center. Zero dependencies beyond `bash` and `curl`.
 
 ---
 
-## Installation
+## Quick Start
 
-### Step 1 — Install the Skill
-
-Choose the location based on your use case, then unzip directly into it:
+### 1. Install
 
 ```bash
-# For a shared project (Claude Code + Copilot, this project only)
+# Shared project (Claude Code + Copilot)
 mkdir -p .github/skills/atlassian
 unzip atlassian.skill -d .github/skills/atlassian
 
-# For personal use with Claude Code (all your projects)
+# Personal — Claude Code (all projects)
 mkdir -p ~/.claude/skills/atlassian
 unzip atlassian.skill -d ~/.claude/skills/atlassian
 
-# For personal use with GitHub Copilot (all your projects)
+# Personal — GitHub Copilot (all projects)
 mkdir -p ~/.copilot/skills/atlassian
 unzip atlassian.skill -d ~/.copilot/skills/atlassian
 ```
 
-> The folder must be named **`atlassian`** — this is the name the agent uses to load the skill.
+### 2. Configure credentials
 
-### Step 2 — Configure Credentials
-
-**Option A — Environment variables** (recommended)
-
-Add to your `~/.zshrc` or `~/.bashrc`:
+Credentials go in `~/.atlassian/credentials` — not in your shell profile.
 
 ```bash
-export JIRA_URL="https://your-company.atlassian.net"
-export JIRA_USERNAME="your.email@company.com"
-export JIRA_API_TOKEN="your_api_token"
-# CONFLUENCE_URL and CONFLUENCE_API_TOKEN inherit from Jira by default
+mkdir -p ~/.atlassian
+cp scripts/.env.atlassian.template ~/.atlassian/credentials
+chmod 600 ~/.atlassian/credentials
 ```
 
-**Option B — `.env` file in the project** (never commit)
+Then edit the file:
 
-Copy and fill in the provided template:
+```ini
+# Cloud
+JIRA_URL=https://your-company.atlassian.net
+JIRA_USERNAME=your.email@company.com
+JIRA_API_TOKEN=your_api_token
+```
+
+> Need a token? [Generate one here](https://id.atlassian.com/manage-profile/security/api-tokens).
+
+<details>
+<summary>Server / Data Center</summary>
+
+```ini
+JIRA_URL=https://jira.internal.company.com
+JIRA_PERSONAL_TOKEN=your_jira_pat
+```
+
+The skill auto-detects Cloud vs Server/DC and uses the right auth method.
+</details>
+
+<details>
+<summary>Other credential locations</summary>
+
+The skill resolves credentials from (first match wins): environment variables, `~/.atlassian/credentials`, `.env.atlassian`, `.env`, `.env.local`.
+
+See [references/install.md](references/install.md) for details.
+</details>
+
+### 3. Verify
 
 ```bash
-cp .github/skills/atlassian/scripts/.env.atlassian.template .env.atlassian
-# Edit .env.atlassian with your values
-```
-
-Then add to `.gitignore`:
-```
-.env.atlassian
-.env
-```
-
-**Option C — Automatic script** (smart resolution from all sources)
-
-```bash
-# In your terminal or in an agent hook
-source .github/skills/atlassian/scripts/resolve-credentials.sh
-# Exports: ATLASSIAN_AUTH_HEADER, ATLASSIAN_AUTH_MODE (cloud|server), ATLASSIAN_API_VERSION (2|3)
-```
-
-**For Server / Data Center**, use a personal access token (PAT):
-```bash
-export JIRA_URL="https://jira.internal.company.com"
-export JIRA_PERSONAL_TOKEN="your_personal_access_token"
-export CONFLUENCE_PERSONAL_TOKEN="your_personal_access_token"
-```
-
-> The script automatically detects the mode (Cloud vs Server/DC) and generates the appropriate header (Basic or Bearer).
-
----
-
-## Verifying the Installation
-
-### Claude Code
-```bash
+# Claude Code
 claude --list-skills
-# → atlassian should appear in the list
-```
 
-### GitHub Copilot (VS Code)
-Type `/` in the Copilot Chat panel — the `atlassian` skill should appear in the menu.
+# Copilot VS Code — type / in the chat panel
 
-### GitHub Copilot CLI
-```bash
-gh copilot skills list
-# → atlassian should appear in the list
-```
-
----
-
-## First Test
-
-### Connectivity test (optional)
-
-Verify that credentials work before using the skill:
-
-```bash
+# Connectivity test
 bash .github/skills/atlassian/scripts/test-connection.sh
 ```
 
-### Test with the agent
+### 4. Use it
 
-Once installed, simply ask:
+Just ask your agent:
 
-> "What Jira projects are available?"
-
-The agent resolves credentials automatically and makes the call. No additional configuration is needed.
-
-More examples to test:
-- "Show me my in-progress issues"
-- "What is the dependency graph of PROJ-123?"
-- "List the pages in the DEV space in Confluence"
+- *"What Jira projects are available?"*
+- *"Show me my in-progress issues"*
+- *"What is the dependency graph of PROJ-123?"*
+- *"List open PRs on the backend repo"*
+- *"Create a Confluence page summarizing the last sprint"*
 
 ---
 
-## GitHub Copilot — Coding Agent (GitHub.com)
+## Safety
 
-To use this skill with the Copilot coding agent on GitHub.com, credentials must be configured as secrets in the repository's `copilot` environment:
+Every write operation shows a summary and waits for your explicit confirmation before executing.
 
-1. Go to **Repository Settings → Environments → New environment** → name it `copilot`
-2. Add **secrets**: `JIRA_TOKEN`, `ATLASSIAN_USER`
-3. Add **variables**: `JIRA_URL`
-
-These values are automatically injected into the agent's environment on each run.
+- Issue deletion is **disabled** (replaced by transition to "Cancelled")
+- Credentials are **never** displayed in the conversation
+- Auth tokens are cached locally (mode 600, 5-minute TTL)
 
 ---
 
-## Skill Structure
+## Copilot Coding Agent (GitHub.com)
 
-```
-atlassian/
-├── README.md                          ← this file
-├── SKILL.md                           ← entry point, rules, quick reference
-├── .gitignore                         ← protects sensitive files
-├── references/
-│   ├── jira-api.md                    ← all Jira endpoints (53 endpoints, 11 sections)
-│   ├── confluence-api.md              ← all Confluence endpoints (24 endpoints + API v2 note)
-│   ├── workflows.md                   ← 8 complete scenarios (release, graph, sprint…)
-│   ├── auth.md                        ← curl examples, encoding, common errors
-│   └── install.md                     ← detailed installation guide
-└── scripts/
-    ├── resolve-credentials.sh         ← automatic credential resolution (Cloud + Server/DC)
-    ├── test-connection.sh             ← connectivity verification
-    ├── build.sh                       ← .skill archive builder
-    ├── .env.atlassian.template        ← configuration file template
-    └── .gitignore                     ← protects local .env files
-```
+For the coding agent running on GitHub infrastructure:
+
+1. **Repository Settings** > Environments > create `copilot`
+2. Add secrets: `JIRA_TOKEN`, `ATLASSIAN_USER`
+3. Add variable: `JIRA_URL`
 
 ---
 
 ## Compatibility
 
-| Agent | Read | Write | Recommended Credentials |
-|---|---|---|---|
-| Claude Code | ✅ | ✅ | Env variables or `.env.atlassian` |
-| GitHub Copilot — agent mode (VS Code) | ✅ | ✅ | Shell env variables |
-| GitHub Copilot CLI | ✅ | ✅ | Shell env variables |
-| GitHub Copilot — coding agent (GitHub.com) | ✅ | ✅ | `copilot` environment secrets |
-| Claude.ai | ✅ (read) | ❌ | Ask the user |
-
-> **Note**: write operations (POST/PUT/DELETE) require `bash_tool` to execute `curl`. On Claude.ai, only reading via `web_fetch` is available.
+| Agent | Read | Write | Credentials |
+|-------|:----:|:-----:|-------------|
+| Claude Code | yes | yes | `~/.atlassian/credentials` |
+| Copilot — VS Code | yes | yes | `~/.atlassian/credentials` |
+| Copilot — CLI | yes | yes | `~/.atlassian/credentials` |
+| Copilot — coding agent | yes | yes | `copilot` environment secrets |
+| Claude.ai | yes | no | ask the user |
 
 ---
 
-## License
+## Project Structure
 
-MIT — see `SKILL.md`
+```
+atlassian/
+├── SKILL.md                        # Entry point loaded by the agent
+├── references/
+│   ├── jira-api.md                 # 71 endpoints, curl examples
+│   ├── confluence-api.md           # 24 endpoints, XHTML format
+│   ├── bitbucket-api.md            # 24+ endpoints, Cloud + Server/DC
+│   ├── workflows.md                # 20 multi-step scenarios
+│   ├── auth.md                     # Auth details and error codes
+│   └── install.md                  # Detailed installation guide
+└── scripts/
+    ├── atlassian-curl.sh           # HTTP client (routing, retry, auth)
+    ├── resolve-credentials.sh      # Multi-source credential resolution
+    ├── test-connection.sh          # Connectivity check
+    ├── check-services.sh           # Health check (JSON output)
+    ├── build.sh                    # Builds .skill archive
+    └── .env.atlassian.template     # Config template
+```
+
+---
+
+MIT

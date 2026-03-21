@@ -23,6 +23,7 @@ required_files=(
   "scripts/.env.atlassian.template"
   "references/jira-api.md"
   "references/confluence-api.md"
+  "references/bitbucket-api.md"
   "references/workflows.md"
   "references/auth.md"
   "references/install.md"
